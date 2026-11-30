@@ -141,6 +141,10 @@ Poprawki po kilkutygodniowych testach z użytkownikami.
 - **Trwałość magazynu** (`navigator.storage.persist()`) żądana już przy starcie, nie
   dopiero po pierwszym zapisie.
 - Wspólne `buildBackupObject()` i `importData()` dla pliku kopii i lustra.
+- **Toast „Dostępna nowa wersja aplikacji” + „Odśwież”**: po przejęciu strony przez nowy
+  service worker (`controllerchange`, bez komunikatu przy pierwszej instalacji); bez
+  automatycznego przeładowania. Aktualizacja sprawdzana też po powrocie do aplikacji
+  (`reg.update()`, max raz na minutę).
 
 ## Wcześniejsze wydania (z nagłówka sw.js)
 

@@ -65,7 +65,7 @@
         return out;
       },
       saveArchive: function(list){
-        try { localStorage.setItem(LS_ARC, JSON.stringify(list)); return true; } catch(e){ return false; }
+        try { localStorage.setItem(LS_ARC, JSON.stringify(list)); mirrorSoon(); return true; } catch(e){ return false; }
       },
       loadEntries: function(){
         var raw = null;
@@ -111,6 +111,7 @@
           var raw = JSON.stringify(entries);
           localStorage.setItem(LS, raw);
           lastRaw = raw;
+          mirrorSoon();
           return true;
         } catch(e){ return false; }
       },
@@ -122,12 +123,13 @@
       },
       sanitizeSettings: function(s){ return sanitizeSettings(s); },
       saveSettings: function(settings){
-        try { localStorage.setItem(LS_SET, JSON.stringify(settings)); return true; }
+        try { localStorage.setItem(LS_SET, JSON.stringify(settings)); mirrorSoon(); return true; }
         catch(e){ return false; }
       },
       wipeAll: function(){
         [LS, LS_SET, LS_ARC, LS + ".corrupt"].forEach(function(k){ try { localStorage.removeItem(k); } catch(e){} });
         lastRaw = null;
+        mirrorClear();
       },
       isStale: function(){
         try { return localStorage.getItem(LS) !== lastRaw; } catch(e){ return false; }
@@ -137,6 +139,46 @@
       defaults: function(){ return buildDefaults(); }
     };
   })();
+
+  // --- Lustro w IndexedDB: druga kopia danych (ten sam ksztalt co plik kopii zapasowej) ---
+  // Chroni przed utrata samego localStorage; przy pustej aplikacji i niepustym lustrze
+  // aplikacja proponuje przywrocenie (mirrorCheck na koncu pliku).
+  var MirrorModule = (function(){
+    var DB = "qardis-mirror", STORE = "snap", KEY = "latest";
+    function open(){
+      return new Promise(function(res, rej){
+        if (!window.indexedDB) { rej(new Error("no indexedDB")); return; }
+        var rq = indexedDB.open(DB, 1);
+        rq.onupgradeneeded = function(){ rq.result.createObjectStore(STORE); };
+        rq.onsuccess = function(){ res(rq.result); };
+        rq.onerror = function(){ rej(rq.error); };
+      });
+    }
+    function run(mode, fn){
+      return open().then(function(db){
+        return new Promise(function(res, rej){
+          var tx = db.transaction(STORE, mode), rq = fn(tx.objectStore(STORE));
+          tx.oncomplete = function(){ db.close(); res(rq ? rq.result : undefined); };
+          tx.onerror = tx.onabort = function(){ db.close(); rej(tx.error); };
+        });
+      });
+    }
+    return {
+      put: function(obj){ return run("readwrite", function(st){ return st.put(obj, KEY); }).catch(function(){}); },
+      get: function(){ return run("readonly", function(st){ return st.get(KEY); }).catch(function(){ return null; }); },
+      clear: function(){ return run("readwrite", function(st){ return st["delete"](KEY); }).catch(function(){}); }
+    };
+  })();
+  // Lustro nie jest zapisywane, dopoki nie sprawdzimy, czy nie trzeba przywracac danych
+  // (inaczej pusty stan nadpisalby jedyna kopie).
+  var mirrorReady = false, mirrorTimer = null;
+  function mirrorNow(){
+    clearTimeout(mirrorTimer); mirrorTimer = null;
+    if (!mirrorReady || typeof entries === "undefined" || !entries || !settings) return;
+    MirrorModule.put(buildBackupObject());
+  }
+  function mirrorSoon(){ clearTimeout(mirrorTimer); mirrorTimer = setTimeout(mirrorNow, 400); }
+  function mirrorClear(){ clearTimeout(mirrorTimer); mirrorTimer = null; MirrorModule.clear(); }
 
   // Walidacja importu: implementacja w core.js (QardisCore.validateImport).
 
@@ -185,6 +227,10 @@
         privacyAlert: "Uwaga: Ten plik zawiera wra\u017cliwe dane dotycz\u0105ce zdrowia. Przechowuj go w bezpiecznym miejscu i nie udost\u0119pniaj osobom nieupowa\u017cnionym.",
         storageError: "Nie uda\u0142o si\u0119 zapisa\u0107 danych (mo\u017ce tryb prywatny?).",
         backupDone: "Kopia zapasowa pobrana",
+        backupSaveBtn: "Zapisz kopi\u0119", btnEmptyRestore: "Przywr\u00f3\u0107 z kopii zapasowej",
+        mirrorRestoreTitle: "Znaleziono kopi\u0119 danych",
+        mirrorRestoreText: "Aplikacja jest pusta, ale w pami\u0119ci przegl\u0105darki zachowa\u0142a si\u0119 kopia danych (liczba pomiar\u00f3w: {n}). Przywr\u00f3ci\u0107 j\u0105?",
+        mirrorRestoreYes: "Przywr\u00f3\u0107",
         settingsSaved: "Ustawienia zapisane",
         
         deletedMsgN: "Usuni\u0119to wpis\u00f3w: {n}",
@@ -265,6 +311,10 @@
         privacyAlert: "Notice: This file contains sensitive health data. Store it in a secure place and do not share it with unauthorized persons.",
         storageError: "Failed to save data (private browsing mode?).",
         backupDone: "Backup downloaded",
+        backupSaveBtn: "Save backup", btnEmptyRestore: "Restore from backup",
+        mirrorRestoreTitle: "Data copy found",
+        mirrorRestoreText: "The app is empty, but a copy of your data survived in browser storage (measurements: {n}). Restore it?",
+        mirrorRestoreYes: "Restore",
         settingsSaved: "Settings saved",
         
         deletedMsgN: "Entries deleted: {n}",
@@ -485,8 +535,10 @@
         +'<h3>'+t("emptyTitle")+'</h3>'
         +'<p>'+t("emptyDesc")+'</p>'
         +'<button class="btn" id="btnEmptyAdd">'+t("btnAddFirst")+'</button>'
+        +'<button class="btn btn--sm" id="btnEmptyRestore">'+t("btnEmptyRestore")+'</button>'
         +'</div>';
       $("btnEmptyAdd").onclick = function(){ openAdd(null); };
+      $("btnEmptyRestore").onclick = function(){ $("importFile").click(); };
       drawTrends();
       return;
     }
@@ -1248,7 +1300,7 @@
     }
     // Najpierw zapis, potem komunikat â âzapisanoâ tylko, gdy zapis siÄ udaÅ.
     if (StorageModule.saveEntries(entries)) {
-      toast(okMsg, okMs);
+      if (editingId) toast(okMsg, okMs); else toastWithAction(okMsg, t("backupSaveBtn"), saveBackupFile, 7000);
       // Nowy (nie edytowany) wpis liczy siÄ do przypominacza o kopii zapasowej.
       if (!editingId) {
         settings.entriesSinceBackup = (settings.entriesSinceBackup || 0) + 1;
@@ -1262,16 +1314,14 @@
     requestPersist();
   };
 
-  $("btnBackup").onclick = function(){
-    openDialog({ title: t("titleBtnBackup"), text: t("privacyAlert") + "\n\n" + t("archiveInBackup"), ok: t("btnExport") }, function(proceed){
-    if (!proceed) return;
+  // Obiekt kopii zapasowej (schemaVersion 3) - wspolny dla pliku i lustra w IndexedDB.
+  // Klucze ustawien wyprowadzone z wartosci domyslnych, bez flag technicznych.
+  function buildBackupObject(){
     var exp = {};
-    // Klucze wyprowadzone z wartoÅci domyÅlnych (bez flag technicznych
-    // persistAsked/lastBackupAt/entriesSinceBackup i defWgt) â jedno ÅºrÃ³dÅo prawdy o ksztaÅcie ustawieÅ.
     Object.keys(StorageModule.defaults()).forEach(function(k){
       if (k !== "persistAsked" && k !== "lastBackupAt" && k !== "entriesSinceBackup" && k !== "defWgt") exp[k] = settings[k];
     });
-    var backupObj = {
+    return {
       schemaVersion: 3,
       createdAt: new Date().toISOString(),
       app: "Qardis",
@@ -1279,12 +1329,40 @@
       entries: entries,
       archive: StorageModule.loadArchive()
     };
-    downloadFile("qardis-kopia-"+ymd(new Date())+".json", JSON.stringify(backupObj, null, 2));
+  }
+  function markBackupDone(){
     settings.lastBackupAt = Date.now();
-    settings.entriesSinceBackup = 0;   // kopia utworzona â licznik przypominacza od nowa
+    settings.entriesSinceBackup = 0;   // licznik przypominacza od nowa
     StorageModule.saveSettings(settings);
+  }
+  // Szybka kopia (przycisk w toascie po pomiarze): arkusz udostepniania Androida
+  // (Dysk, Pliki...) z gotowym plikiem; bez obslugi udostepniania - zwykle pobranie.
+  function saveBackupFile(){
+    var name = "qardis-kopia-" + ymd(new Date()) + ".json";
+    var text = JSON.stringify(buildBackupObject(), null, 2);
+    function fallback(){ downloadFile(name, text); markBackupDone(); toast("✓ " + t("backupDone")); }
+    try {
+      var types = ["application/json", "text/plain"];
+      for (var k = 0; k < types.length; k++) {
+        var file = new File([text], name, { type: types[k] });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: "Qardis" })
+            .then(function(){ markBackupDone(); toast("✓ " + t("backupDone")); })
+            .catch(function(e){ if (!e || e.name !== "AbortError") fallback(); });
+          return;
+        }
+      }
+    } catch(e){}
+    fallback();
+  }
+
+  $("btnBackup").onclick = function(){
+    openDialog({ title: t("titleBtnBackup"), text: t("privacyAlert") + "\n\n" + t("archiveInBackup"), ok: t("btnExport") }, function(proceed){
+    if (!proceed) return;
+    downloadFile("qardis-kopia-"+ymd(new Date())+".json", JSON.stringify(buildBackupObject(), null, 2));
+    markBackupDone();
     setModalState(toolsOverlay, false);
-    toast("\u2713 " + t("backupDone"));
+    toast("✓ " + t("backupDone"));
     });
   };
 
@@ -1302,17 +1380,10 @@
     });
   };
 
-  $("btnImport").onclick = function(){ $("importFile").click(); setModalState(toolsOverlay, false); };
-
-  $("importFile").addEventListener("change", function(ev){
-    var f = ev.target.files[0]; if (!f) return;
-    if (f.size > 5 * 1024 * 1024) { toast(t("importError")); ev.target.value = ""; return; }
-    openDialog({ title: t("titleBtnImport"), text: t("importConfirm") }, function(proceed){
-      if(!proceed){ ev.target.value = ""; return; }
-      var r = new FileReader();
-    r.onload = function(){
-      try{
-        var j = JSON.parse(r.result);
+  function importFail(err){ toast(err && err.message === "unsupported schemaVersion" ? t("importVersionError") : t("importError")); }
+  // Wspolna sciezka wczytania kopii: plik wybrany przez uzytkownika i lustro z IndexedDB.
+  // Rzuca wyjatek przy blednym pliku (obsluga: importFail).
+  function importData(j, fromMirror){
         if (!QardisCore.validateImport(j)) throw new Error("invalid schema or ranges");
         // Wersja formatu: odrzucamy tylko NOWSZE niÅ¼ znane (v > 3), bo
         // starsze potrafimy poprawnie wczytaÄ: kopia v3/v2 (v3 = z archiwum),
@@ -1340,7 +1411,8 @@
         }
         render();
         if (j && !Array.isArray(j) && j.settings && typeof j.settings === "object") {
-          openDialog({ title: t("settingsTitle"), text: t("importSettingsConfirm") }, function(yes){
+          // Z lustra (odzyskiwanie po utracie danych) ustawienia wracaja bez dodatkowego pytania.
+          var applySettings = function(yes){
           if (!yes) return;
           var keepAsked = settings.persistAsked;
           var keepBackupAt = settings.lastBackupAt;
@@ -1351,10 +1423,23 @@
           settings.entriesSinceBackup = keepSinceBackup;
           if (!StorageModule.saveSettings(settings)) toast(t("storageError"));
             applyTheme(); applyLanguage(); applyFontSize(); render();
-          });
+          };
+          if (fromMirror) applySettings(true);
+          else openDialog({ title: t("settingsTitle"), text: t("importSettingsConfirm") }, applySettings);
         }
         toast("\u2713 " + t("importedMsg")+added+pluralEntries(added)+(skipped ? t("importSkipped")+skipped : ""));
-      }catch(err){ toast(err && err.message === "unsupported schemaVersion" ? t("importVersionError") : t("importError")); }
+  }
+
+  $("btnImport").onclick = function(){ $("importFile").click(); setModalState(toolsOverlay, false); };
+
+  $("importFile").addEventListener("change", function(ev){
+    var f = ev.target.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { toast(t("importError")); ev.target.value = ""; return; }
+    openDialog({ title: t("titleBtnImport"), text: t("importConfirm") }, function(proceed){
+      if(!proceed){ ev.target.value = ""; return; }
+      var r = new FileReader();
+    r.onload = function(){
+      try{ importData(JSON.parse(r.result)); }catch(err){ importFail(err); }
     };
       r.readAsText(f);
     });
@@ -1937,6 +2022,20 @@
     showToast(el, msg, ms || 2200, urgent);
   }
 
+  function toastWithAction(msg, label, onAction, ms){
+    var el = document.createElement("div");
+    var span = document.createElement("span");
+    span.textContent = msg;
+    el.appendChild(span);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.onclick = function(){ clearToast(); onAction(); };
+    el.appendChild(btn);
+    el.className = "toast toast-action";
+    showToast(el, msg + " " + label, ms || 6000, true);
+  }
+
   function toastWithUndo(msg, onUndo){
     var el = document.createElement("div");
     var span = document.createElement("span");
@@ -2176,6 +2275,28 @@
   }
 
   // Synchronizacja miÄdzy kartami/oknami PWA tego samego originu.
+  // Start: gdy aplikacja jest pusta, a lustro w IndexedDB ma dane - zaproponuj przywrocenie.
+  // Gdy dane sa, od razu odswiez lustro (pierwsze uruchomienie po aktualizacji).
+  (function mirrorCheck(){
+    function ready(doNow){ mirrorReady = true; if (doNow) mirrorNow(); }
+    if (entries.length || StorageModule.loadArchive().length) { ready(true); return; }
+    MirrorModule.get().then(function(snap){
+      var n = snap && Array.isArray(snap.entries) ? snap.entries.length : 0;
+      var na = snap && Array.isArray(snap.archive) ? snap.archive.length : 0;
+      if (!n && !na) { ready(true); return; }
+      openDialog({ title: t("mirrorRestoreTitle"), text: t("mirrorRestoreText").replace("{n}", String(n + na)), ok: t("mirrorRestoreYes") }, function(yes){
+        ready(!yes);   // przy "Przywroc" lustro odswiezy sie po zapisie danych
+        if (!yes) return;
+        try { importData(snap, true); } catch(err){ importFail(err); }
+      });
+    });
+  })();
+  document.addEventListener("visibilitychange", function(){
+    if (document.visibilityState === "hidden") mirrorNow();
+  });
+  // Trwalosc magazynu od razu przy starcie (nie dopiero po pierwszym zapisie pomiaru).
+  requestPersist();
+
   window.addEventListener("storage", function(ev){
     if (ev.key === StorageModule.entriesKey()) {
       // Podczas edycji wpisu nie przerywamy formularza â odÅwieÅ¼amy tylko dane;

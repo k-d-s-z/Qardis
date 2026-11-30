@@ -126,6 +126,22 @@ Poprawki po kilkutygodniowych testach z użytkownikami.
 - Etykiety dostępności nowych przycisków w PL/EN (`data-i18n-aria`); usunięte
   nieużywane klucze `axisCatSwitch`/`axisTimeSwitch` i styl `.chart-toggle`.
 
+## 2026-11-30 — odporność na utratę danych
+
+- **Lustro w IndexedDB**: po każdym zapisie (pomiary, archiwum, ustawienia; z opóźnieniem
+  400 ms i przy ukryciu karty) aplikacja zapisuje drugą kopię w formacie pliku kopii
+  zapasowej (schemaVersion 3). „Usuń wszystko” czyści też lustro.
+- **Przywracanie po utracie danych**: gdy aplikacja startuje pusta, a lustro ma dane,
+  pokazuje się okno „Znaleziono kopię danych” z przywróceniem. Do czasu odpowiedzi
+  lustro nie jest nadpisywane pustym stanem.
+- **„Zapisz kopię” po nowym pomiarze**: toast z przyciskiem otwiera arkusz udostępniania
+  (Dysk, Pliki…) z gotowym plikiem `qardis-kopia-RRRR-MM-DD.json`; bez obsługi
+  udostępniania — zwykłe pobranie.
+- **Pusty ekran**: obok „Dodaj pierwszy pomiar” przycisk „Przywróć z kopii zapasowej”.
+- **Trwałość magazynu** (`navigator.storage.persist()`) żądana już przy starcie, nie
+  dopiero po pierwszym zapisie.
+- Wspólne `buildBackupObject()` i `importData()` dla pliku kopii i lustra.
+
 ## Wcześniejsze wydania (z nagłówka sw.js)
 
 1) Nazwa cache JAWNA: ustala ją instalacja i trzyma w CACHE_NAME.

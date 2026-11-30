@@ -227,6 +227,7 @@
         privacyAlert: "Uwaga: Ten plik zawiera wra\u017cliwe dane dotycz\u0105ce zdrowia. Przechowuj go w bezpiecznym miejscu i nie udost\u0119pniaj osobom nieupowa\u017cnionym.",
         storageError: "Nie uda\u0142o si\u0119 zapisa\u0107 danych (mo\u017ce tryb prywatny?).",
         backupDone: "Kopia zapasowa pobrana",
+        updateAvailable: "Dost\u0119pna nowa wersja aplikacji", updateReload: "Od\u015bwie\u017c",
         backupSaveBtn: "Zapisz kopi\u0119", btnEmptyRestore: "Przywr\u00f3\u0107 z kopii zapasowej",
         mirrorRestoreTitle: "Znaleziono kopi\u0119 danych",
         mirrorRestoreText: "Aplikacja jest pusta, ale w pami\u0119ci przegl\u0105darki zachowa\u0142a si\u0119 kopia danych (liczba pomiar\u00f3w: {n}). Przywr\u00f3ci\u0107 j\u0105?",
@@ -311,6 +312,7 @@
         privacyAlert: "Notice: This file contains sensitive health data. Store it in a secure place and do not share it with unauthorized persons.",
         storageError: "Failed to save data (private browsing mode?).",
         backupDone: "Backup downloaded",
+        updateAvailable: "A new version of the app is available", updateReload: "Reload",
         backupSaveBtn: "Save backup", btnEmptyRestore: "Restore from backup",
         mirrorRestoreTitle: "Data copy found",
         mirrorRestoreText: "The app is empty, but a copy of your data survived in browser storage (measurements: {n}). Restore it?",
@@ -2332,8 +2334,28 @@
   }
 
   if ("serviceWorker" in navigator) {
+    // Nowy service worker przejmuje strone od razu (skipWaiting + clients.claim), ale
+    // otwarta karta dziala dalej na starym kodzie - informujemy i pozwalamy odswiezyc
+    // (bez automatycznego przeladowania, zeby nie przerwac wpisywania pomiaru).
+    // Pierwsza instalacja (brak poprzedniego kontrolera) nie pokazuje komunikatu.
+    var hadController = !!navigator.serviceWorker.controller;
+    var updateShown = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function(){
+      if (!hadController) { hadController = true; return; }
+      if (updateShown) return;
+      updateShown = true;
+      toastWithAction(t("updateAvailable"), t("updateReload"), function(){ location.reload(); }, 15000);
+    });
     window.addEventListener("load", function(){
-      navigator.serviceWorker.register("sw.js").catch(function(e){ /* instalacja PWA niedostÄpna; aplikacja dziaÅa online */ });
+      navigator.serviceWorker.register("sw.js").then(function(reg){
+        // Zainstalowana PWA rzadko robi nawigacje: sprawdzaj aktualizacje po powrocie do aplikacji.
+        var lastCheck = 0;
+        document.addEventListener("visibilitychange", function(){
+          if (document.visibilityState !== "visible" || Date.now() - lastCheck < 60000) return;
+          lastCheck = Date.now();
+          try { reg.update().catch(function(){}); } catch(e){}
+        });
+      }).catch(function(e){ /* PWA niedostepna; aplikacja dziala online */ });
     });
   }
 })();

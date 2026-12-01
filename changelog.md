@@ -141,6 +141,22 @@ Poprawki po kilkutygodniowych testach z użytkownikami.
 - **Trwałość magazynu** (`navigator.storage.persist()`) żądana już przy starcie, nie
   dopiero po pierwszym zapisie.
 - Wspólne `buildBackupObject()` i `importData()` dla pliku kopii i lustra.
+- **Toast „Dostępna nowa wersja aplikacji” + „Odśwież”**: po przejęciu strony przez nowy
+  service worker (`controllerchange`, bez komunikatu przy pierwszej instalacji); bez
+  automatycznego przeładowania. Aktualizacja sprawdzana też po powrocie do aplikacji
+  (`reg.update()`, max raz na minutę).
+
+## 2026-12-01 — wersja Android (.apk)
+
+- Opakowanie w Capacitorze (`package.json`, `capacitor.config.json`); projekt Androida
+  powstaje w CI (`npx cap add android`), nie jest w repo. Opis: `ANDROID.md`.
+- Workflow **Android APK** (ręcznie: Actions → Run workflow): buduje, podpisuje kluczem
+  z sekretów i publikuje `Qardis-X.Y.Z.apk` w Releases. Push na `capacitor-android`
+  tylko sprawdza budowanie.
+- W apce natywnej eksporty (kopia JSON, CSV, PDF, archiwum) idą przez Filesystem + Share
+  (arkusz udostępniania), bo WebView nie obsługuje pobierania przez `<a download>`;
+  anulowanie nie oznacza kopii jako wykonanej. Service worker nie jest rejestrowany.
+- Ikony aplikacji generowane z `icon-512.png` / `icon-maskable-512.png` (`scripts/android-icons.py`).
 
 ## Wcześniejsze wydania (z nagłówka sw.js)
 

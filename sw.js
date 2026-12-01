@@ -11,7 +11,7 @@
    a sÅaba sieÄ nie dodaje oczekiwania przy starcie); ikony i manifest
    stale-while-revalidate.
 
-   Build: 2026-11-30T11:29:41Z
+   Build: 2026-12-01T04:18:30Z
 */
 const PREFIX = "qardis-";
 const NAV_TIMEOUT_MS = 2000;

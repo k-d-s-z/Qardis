@@ -1,0 +1,114 @@
+name: Android APK
+
+# Reczne uruchomienie (Actions -> Android APK -> Run workflow, podaj numer wersji):
+# buduje apke w Capacitorze, podpisuje kluczem z sekretow i publikuje plik .apk w Releases.
+# Push na galezi capacitor-android tylko sprawdza, czy budowanie dziala (bez podpisu i bez wydania).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Numer wersji, np. 1.0.0 (wydanie dostanie tag v1.0.0)"
+        required: true
+  push:
+    branches: [capacitor-android]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VERSION: ${{ github.event.inputs.version || '0.0.0-ci' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Zaleznosci npm
+        run: npm install --no-audit --no-fund
+
+      - name: Pliki aplikacji do www/
+        run: bash scripts/prepare-www.sh
+
+      - name: Projekt Androida (cap add + sync)
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Numer wersji w build.gradle
+        run: |
+          set -euo pipefail
+          F=android/app/build.gradle
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" "$F"
+          grep -n "versionCode\|versionName" "$F"
+          grep -q "versionCode ${{ github.run_number }}" "$F"
+          grep -q "versionName \"$VERSION\"" "$F"
+
+      - name: Ikony Qardis
+        run: |
+          python3 -m venv /tmp/iconenv
+          /tmp/iconenv/bin/pip install --quiet pillow
+          /tmp/iconenv/bin/python scripts/android-icons.py android/app/src/main/res
+
+      - name: Budowanie (release, niepodpisane)
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Podpisanie
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Brak sekretow podpisu - sprawdzono tylko budowanie, wydanie nie powstanie."
+            exit 0
+          fi
+          UNSIGNED=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/qardis.jks"
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/qardis.jks" \
+            --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+            --out "Qardis-$VERSION.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose "Qardis-$VERSION.apk" | head -5
+          rm -f "$RUNNER_TEMP/qardis.jks"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Wydanie w Releases
+        if: steps.sign.outputs.signed == 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA=$(sha256sum "Qardis-$VERSION.apk" | cut -d' ' -f1)
+          cat > notes.md <<EOF
+          ## Qardis $VERSION (Android)
+
+          **Instalacja:** pobierz plik \`Qardis-$VERSION.apk\` poniżej, otwórz go na telefonie i zezwól na instalację z tego źródła (Android zapyta o zgodę; Play Protect może pokazać ostrzeżenie — to normalne dla aplikacji spoza Sklepu Play).
+
+          **Aktualizacja:** zainstaluj nowy plik .apk na wierzchu starego. Dane zostają, bo wszystkie wersje są podpisane tym samym kluczem.
+
+          **Przejście z wersji PWA:** dane z PWA nie przenoszą się same. W starej aplikacji zapisz kopię zapasową (JSON), w nowej użyj „Przywróć z kopii zapasowej”.
+
+          **Kopie zapasowe:** po każdym nowym pomiarze pojawia się przycisk „Zapisz kopię” (arkusz udostępniania: Dysk, Pliki…). Robisz je sam, dane są tylko na Twoim telefonie.
+
+          Kod źródłowy: https://github.com/${{ github.repository }} (licencja AGPL-3.0).
+
+          SHA-256: \`$SHA\`
+          EOF
+          gh release create "v$VERSION" "Qardis-$VERSION.apk" \
+            --title "Qardis $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

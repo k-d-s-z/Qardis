@@ -1,0 +1,6 @@
+# Capacitor / Android: te katalogi powstaja w CI (npx cap add android), nie sa w repo
+node_modules/
+www/
+android/
+*.jks
+*.keystore

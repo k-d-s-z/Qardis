@@ -227,6 +227,8 @@
         privacyAlert: "Uwaga: Ten plik zawiera wra\u017cliwe dane dotycz\u0105ce zdrowia. Przechowuj go w bezpiecznym miejscu i nie udost\u0119pniaj osobom nieupowa\u017cnionym.",
         storageError: "Nie uda\u0142o si\u0119 zapisa\u0107 danych (mo\u017ce tryb prywatny?).",
         backupDone: "Kopia zapasowa pobrana",
+        updateAvailable: "Dost\u0119pna nowa wersja aplikacji", updateReload: "Od\u015bwie\u017c",
+        fileSaveError: "Nie uda\u0142o si\u0119 zapisa\u0107 pliku",
         backupSaveBtn: "Zapisz kopi\u0119", btnEmptyRestore: "Przywr\u00f3\u0107 z kopii zapasowej",
         mirrorRestoreTitle: "Znaleziono kopi\u0119 danych",
         mirrorRestoreText: "Aplikacja jest pusta, ale w pami\u0119ci przegl\u0105darki zachowa\u0142a si\u0119 kopia danych (liczba pomiar\u00f3w: {n}). Przywr\u00f3ci\u0107 j\u0105?",
@@ -311,6 +313,8 @@
         privacyAlert: "Notice: This file contains sensitive health data. Store it in a secure place and do not share it with unauthorized persons.",
         storageError: "Failed to save data (private browsing mode?).",
         backupDone: "Backup downloaded",
+        updateAvailable: "A new version of the app is available", updateReload: "Reload",
+        fileSaveError: "Could not save the file",
         backupSaveBtn: "Save backup", btnEmptyRestore: "Restore from backup",
         mirrorRestoreTitle: "Data copy found",
         mirrorRestoreText: "The app is empty, but a copy of your data survived in browser storage (measurements: {n}). Restore it?",
@@ -591,8 +595,41 @@
     drawTrends();
   }
 
+  // Apka Android (Capacitor): WebView nie obsluguje pobierania przez <a download>, wiec plik
+  // trafia do cache apki i otwiera sie systemowy arkusz udostepniania (Dysk, Pliki...).
+  function isNativeApp(){
+    try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+    catch(e){ return false; }
+  }
+  function blobToBase64(blob){
+    return new Promise(function(res, rej){
+      var r = new FileReader();
+      r.onload = function(){ res(String(r.result).split(",")[1] || ""); };
+      r.onerror = function(){ rej(r.error); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function saveNative(name, blob){
+    var P = window.Capacitor.Plugins || {};
+    if (!P.Filesystem || !P.Share) return Promise.reject(new Error("native plugins missing"));
+    return blobToBase64(blob).then(function(b64){
+      // bez "encoding" plugin traktuje data jako base64 (dziala dla tekstu i PDF)
+      return P.Filesystem.writeFile({ path: name, data: b64, directory: "CACHE" });
+    }).then(function(r){
+      return P.Share.share({ title: name, files: [r.uri] });
+    });
+  }
+  // Zwraca undefined (przegladarka) albo Promise<boolean> (apka natywna):
+  // true = plik przekazany do udostepniania, false = anulowano lub blad (blad pokazuje toast).
   function downloadFile(name, text, mime){
     var blob = (typeof Blob !== "undefined" && text instanceof Blob) ? text : new Blob([text], {type: mime || "application/json"});
+    if (isNativeApp()) {
+      return saveNative(name, blob).then(function(){ return true; }, function(e){
+        var msg = String(e && (e.message || e)).toLowerCase();
+        if (msg.indexOf("cancel") < 0) toast(t("fileSaveError"), 4000, true);
+        return false;
+      });
+    }
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -1340,7 +1377,12 @@
   function saveBackupFile(){
     var name = "qardis-kopia-" + ymd(new Date()) + ".json";
     var text = JSON.stringify(buildBackupObject(), null, 2);
-    function fallback(){ downloadFile(name, text); markBackupDone(); toast("✓ " + t("backupDone")); }
+    function fallback(){
+      Promise.resolve(downloadFile(name, text)).then(function(ok){
+        if (ok === false) return;   // anulowano lub blad zapisu (natywnie)
+        markBackupDone(); toast("✓ " + t("backupDone"));
+      });
+    }
     try {
       var types = ["application/json", "text/plain"];
       for (var k = 0; k < types.length; k++) {
@@ -1359,10 +1401,12 @@
   $("btnBackup").onclick = function(){
     openDialog({ title: t("titleBtnBackup"), text: t("privacyAlert") + "\n\n" + t("archiveInBackup"), ok: t("btnExport") }, function(proceed){
     if (!proceed) return;
-    downloadFile("qardis-kopia-"+ymd(new Date())+".json", JSON.stringify(buildBackupObject(), null, 2));
-    markBackupDone();
+    Promise.resolve(downloadFile("qardis-kopia-"+ymd(new Date())+".json", JSON.stringify(buildBackupObject(), null, 2))).then(function(ok){
+      if (ok === false) return;   // anulowano lub blad zapisu (natywnie)
+      markBackupDone();
+      toast("✓ " + t("backupDone"));
+    });
     setModalState(toolsOverlay, false);
-    toast("✓ " + t("backupDone"));
     });
   };
 
@@ -2331,9 +2375,30 @@
     setTimeout(function(){ var b = $("btnAdd"); if (b) b.click(); }, 80);
   }
 
-  if ("serviceWorker" in navigator) {
+  // W apce natywnej pliki sa w pakiecie .apk, wiec service worker jest zbedny (a mylilby cache).
+  if ("serviceWorker" in navigator && !isNativeApp()) {
+    // Nowy service worker przejmuje strone od razu (skipWaiting + clients.claim), ale
+    // otwarta karta dziala dalej na starym kodzie - informujemy i pozwalamy odswiezyc
+    // (bez automatycznego przeladowania, zeby nie przerwac wpisywania pomiaru).
+    // Pierwsza instalacja (brak poprzedniego kontrolera) nie pokazuje komunikatu.
+    var hadController = !!navigator.serviceWorker.controller;
+    var updateShown = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function(){
+      if (!hadController) { hadController = true; return; }
+      if (updateShown) return;
+      updateShown = true;
+      toastWithAction(t("updateAvailable"), t("updateReload"), function(){ location.reload(); }, 15000);
+    });
     window.addEventListener("load", function(){
-      navigator.serviceWorker.register("sw.js").catch(function(e){ /* instalacja PWA niedostÄpna; aplikacja dziaÅa online */ });
+      navigator.serviceWorker.register("sw.js").then(function(reg){
+        // Zainstalowana PWA rzadko robi nawigacje: sprawdzaj aktualizacje po powrocie do aplikacji.
+        var lastCheck = 0;
+        document.addEventListener("visibilitychange", function(){
+          if (document.visibilityState !== "visible" || Date.now() - lastCheck < 60000) return;
+          lastCheck = Date.now();
+          try { reg.update().catch(function(){}); } catch(e){}
+        });
+      }).catch(function(e){ /* PWA niedostepna; aplikacja dziala online */ });
     });
   }
 })();

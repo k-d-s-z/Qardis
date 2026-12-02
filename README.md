@@ -1,8 +1,104 @@
+<a id="en"></a>
+
 # Qardis 🫀
+
+**Qardis** is a privacy-focused, offline-first app for tracking blood pressure, pulse and weight. It runs as a Progressive Web App (PWA) in your browser and as an Android app (`.apk`). All your data stays strictly on your device.
+
+🌍 **Languages:** English · [Polski](#pl)
+
+🔗 **Live app (PWA):** [https://k-d-s-z.github.io/Qardis/](https://k-d-s-z.github.io/Qardis/)  
+📦 **Android app (.apk):** [Latest release](https://github.com/k-d-s-z/Qardis/releases/latest)
+
+---
+
+## ✨ Features
+
+- 📱 **PWA and Android app:** Install it from the browser on mobile and desktop, or use the `.apk` on Android. Works completely offline.
+- 🔒 **Privacy-first:** All records are stored locally on your device (browser storage in the PWA, the app's private storage in the Android app). No servers, no tracking, no account required.
+- 📊 **Trends & visualizations:** Interactive charts and numerical summaries (averages, min/max) for custom time ranges (7 days, 30 days, 3 months, or all time).
+- 🗂️ **Archive system:** Move entries older than 9 months to a separate local archive to keep the main list and charts fast and clean.
+- 📑 **Export & print:**
+  - Export data to **CSV** (compatible with Excel/LibreOffice).
+  - Generate and save **PDF reports** directly on your device.
+  - Print-friendly view for doctor's appointments.
+- 💾 **Full backup & import:** Back up or migrate your data (including app settings and archived records) via JSON files.
+- 🛟 **Data-loss protection:**
+  - A second copy of your data is kept in IndexedDB. If the app starts empty but that copy exists, it offers to restore it.
+  - After every new measurement, a **Save backup** button opens the share sheet (Drive, Files, …) with a ready JSON file.
+  - On the empty screen there is a **Restore from backup** button.
+  - A backup reminder appears after 30 days or 20 new measurements.
+- 🌐 **Multi-language & themes:** English and Polish, dark/light themes and adjustable font size.
+
+---
+
+## 🛠️ Built With
+
+- Plain **HTML5**, **CSS3** and **Vanilla JavaScript** (ES6+).
+- Custom Canvas-based PDF renderer and SVG chart generator.
+- The web app has no frameworks and no third-party dependencies.
+- The Android build wraps the same code with [Capacitor](https://capacitorjs.com/) (used only when building the `.apk`).
+
+---
+
+## 🚀 Usage
+
+### In the browser (PWA)
+
+Open 👉 **[https://k-d-s-z.github.io/Qardis/](https://k-d-s-z.github.io/Qardis/)** and, if you like, add it to your home screen. Updates arrive automatically; when a new version is ready, the app shows a "new version available" message with a **Reload** button.
+
+### Android app (.apk)
+
+1. Open the [latest release](https://github.com/k-d-s-z/Qardis/releases/latest) on your phone and download `Qardis-X.Y.Z.apk`.
+2. Open the file and allow installation from that source. Android may ask for confirmation, and Play Protect may show a warning. This is normal for apps installed outside the Play Store.
+3. **Updating:** install the new `.apk` over the old one. Your data stays, because every version is signed with the same key. Do **not** uninstall the app first.
+4. **Moving from the PWA:** data does not transfer automatically. In the PWA, save a JSON backup; in the Android app, use **Restore from backup** and pick that file.
+
+There is no automatic update in the `.apk`: a new version means downloading and installing a new file.
+
+More details (building your own `.apk`, signing key, publishing releases): [ANDROID.md](ANDROID.md).
+
+---
+
+## 🔐 Your data and backups
+
+Qardis has no cloud and no account, so nobody but you has access to your data, and nobody else can recover it for you.
+
+- Data can be lost if you uninstall the app, clear its data, lose or reset your phone, or (on some devices) if the system cleans up unused apps.
+- Save a backup **regularly** (for example weekly if you measure daily) and always **before** changing phones, resetting, uninstalling or installing a major update. Store the file outside the phone, for example on Google Drive.
+- Backups contain health data. Keep them somewhere only you can access.
+
+---
+
+## 💻 Local setup
+
+1. Clone or download this repository:
+   ```bash
+   git clone https://github.com/k-d-s-z/Qardis.git
+   cd Qardis
+   ```
+2. Serve the folder with any static server (the service worker needs `http://localhost` or HTTPS):
+   ```bash
+   python3 -m http.server 8000
+   ```
+3. Open `http://localhost:8000/` in your browser.
+
+Unit tests: open `tests.html` in the browser.
+
+---
+
+## 📄 License
+
+Qardis is released under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)). If you distribute the app (including the `.apk`), you must make the corresponding source code available under the same license.
+
+---
+
+<a id="pl"></a>
+
+# Qardis 🫀 — wersja polska
 
 **Qardis** to aplikacja do zapisywania ciśnienia krwi, tętna i wagi, nastawiona na prywatność i działanie offline. Działa jako aplikacja webowa (PWA) w przeglądarce oraz jako aplikacja na Androida (`.apk`). Wszystkie dane zostają wyłącznie na Twoim urządzeniu.
 
-🌍 **Języki:** [English](README.md) · Polski
+🌍 **Języki:** [English](#en) · Polski
 
 🔗 **Aplikacja online (PWA):** [https://k-d-s-z.github.io/Qardis/](https://k-d-s-z.github.io/Qardis/)  
 📦 **Aplikacja na Androida (.apk):** [Najnowsze wydanie](https://github.com/k-d-s-z/Qardis/releases/latest)
